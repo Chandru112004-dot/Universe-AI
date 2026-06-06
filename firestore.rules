@@ -1,0 +1,121 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == "chandrashekar112004@gmail.com";
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Schema Validations
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email'])
+        && data.keys().size() <= 15
+        && data.uid is string && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 256;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['id', 'userId', 'title'])
+        && data.keys().size() <= 9
+        && data.userId == request.auth.uid
+        && data.title is string && data.title.size() <= 200;
+    }
+
+    function isValidMessage(data, conversationId) {
+      return data.keys().hasAll(['id', 'conversationId', 'ownerId', 'role', 'content'])
+        && data.keys().size() <= 9
+        && data.conversationId == conversationId
+        && (data.ownerId == request.auth.uid || data.ownerId == 'system')
+        && (data.role == 'user' || data.role == 'model')
+        && data.content is string && data.content.size() <= 100000;
+    }
+
+    // Collection matches
+    match /users/{userId} {
+      allow list: if isAdmin();
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn() && request.auth.uid == userId 
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid;
+      
+      // Allow updates to user settings (e.g. isPremium, custom system instructions)
+      allow update: if (isSignedIn() && request.auth.uid == userId 
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().diff(existing()).affectedKeys().hasAny(['displayName', 'photoURL', 'isPremium', 'updatedAt', 'systemInstruction', 'userApiKey']))
+        || (isAdmin() && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email);
+    }
+
+    match /conversations/{conversationId} {
+      // List rules MUST check resource.data to prevent anonymous list scraping
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      
+      // Allow get if owner or public sharing is active
+      allow get: if (isSignedIn() && resource.data.userId == request.auth.uid) 
+        || (resource.data.isShared == true);
+
+      allow create: if isSignedIn() && isValidId(conversationId) 
+        && isValidConversation(incoming())
+        && incoming().userId == request.auth.uid;
+
+      allow update: if isSignedIn() && isValidId(conversationId)
+        && resource.data.userId == request.auth.uid
+        && isValidConversation(incoming())
+        && incoming().userId == existing().userId
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'isShared', 'modelName', 'systemInstruction', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(conversationId)
+        && resource.data.userId == request.auth.uid;
+
+      // Messages sub-collection
+      match /messages/{messageId} {
+        // List/Get allowed if user owns parent conversation OR parent conversation is public-shared
+        allow list, get: if (isSignedIn() && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid)
+          || (get(/databases/$(database)/documents/conversations/$(conversationId)).data.isShared == true);
+
+        // Modifications allowed only by the owner of the parent conversation
+        allow create: if isSignedIn() && isValidId(conversationId) && isValidId(messageId)
+          && isValidMessage(incoming(), conversationId)
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+
+        allow update: if isSignedIn() && isValidId(conversationId) && isValidId(messageId)
+          && isValidMessage(incoming(), conversationId)
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().conversationId == existing().conversationId
+          && incoming().id == existing().id
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'fileAttachments']);
+
+        allow delete: if isSignedIn() && isValidId(conversationId) && isValidId(messageId)
+          && get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "entities": {
+    "userProfile": {
+      "title": "UserProfile",
+      "description": "User account settings and profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The unique user identifier matching their Auth UID" },
+        "email": { "type": "string", "description": "User email address" },
+        "displayName": { "type": "string", "description": "User public display name" },
+        "photoURL": { "type": "string", "description": "User profile photo URL" },
+        "isPremium": { "type": "boolean", "description": "Whether the user has upgraded to Premium" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp when the user registered" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp of the last profile update" }
+      },
+      "required": ["uid", "email"]
+    },
+    "conversation": {
+      "title": "Conversation",
+      "description": "A single chat thread session containing messages",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier of the conversation" },
+        "userId": { "type": "string", "description": "Owner user id of this conversation" },
+        "title": { "type": "string", "description": "Display title of the chat thread" },
+        "systemInstruction": { "type": "string", "description": "Custom system instructions for this specific thread" },
+        "modelName": { "type": "string", "description": "Selected Gemini model alias for this chat" },
+        "isShared": { "type": "boolean", "description": "Whether the chat is publicly accessible via a shared link" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp when the chat was created" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Timestamp of the last conversation modify activity" }
+      },
+      "required": ["id", "userId", "title"]
+    },
+    "message": {
+      "title": "Message",
+      "description": "A single text or multimodal message inside a chat thread",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique message identifier" },
+        "conversationId": { "type": "string", "description": "The parent conversation identifier" },
+        "ownerId": { "type": "string", "description": "The UID of the user who authored this or belongs to this thread" },
+        "role": { "type": "string", "description": "Either user or model" },
+        "content": { "type": "string", "description": "Direct text content of the message" },
+        "fileAttachments": { "type": "string", "description": "Optional serialized JSON string for files metadata and Base64 content" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp of this message creation" }
+      },
+      "required": ["id", "conversationId", "ownerId", "role", "content"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "userProfile",
+      "description": "Primary user profiles indexing accounts and subscriptions"
+    },
+    "/conversations/{conversationId}": {
+      "schema": "conversation",
+      "description": "Chat conversation items owned or shared by users"
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": "message",
+      "description": "Subcollection of chat messages mirroring conversational turn order"
+    }
+  }
+}
